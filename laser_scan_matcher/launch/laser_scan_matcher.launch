@@ -1,0 +1,93 @@
+<launch>
+    <!-- Common arguments for all nodes -->
+    <arg name="base_frame" default="base_link1" />
+    <arg name="odom_frame" default="odom1" />
+    <arg name="map_frame" default="map" />
+    <arg name="laser_frame" default="laser1" />
+    <arg name="publish_tf" default="true" />
+    <arg name="publish_odom" default="true" />
+    <arg name="odom_topic" default="odom" />
+    <arg name="kf_dist_linear" default="0.10" />
+    <arg name="kf_dist_angular" default="0.174532925" /> <!-- 10 degrees in radians -->
+    <arg name="max_angular_correction_deg" default="45.0" />
+    <arg name="max_linear_correction" default="0.5" />
+    <arg name="max_iterations" default="10" />
+    <arg name="epsilon_xy" default="0.000001" />
+    <arg name="epsilon_theta" default="0.000001" />
+    <arg name="max_correspondence_dist" default="0.3" />
+    <arg name="sigma" default="0.010" />
+    <arg name="infinite_scan_threshold" default="0.8" /> <!-- Only for laser_scan_matcher_imu_gps -->
+
+    <!-- Node for laser_scan_matcher -->
+    <node pkg="laser_scan_matcher" type="laser_scan_matcher" name="laser_scan_matcher" output="screen">
+        <param name="base_frame" value="$(arg base_frame)" />
+        <param name="odom_frame" value="$(arg odom_frame)" />
+        <param name="map_frame" value="$(arg map_frame)" />
+        <param name="laser_frame" value="$(arg laser_frame)" />
+        <param name="publish_tf" value="$(arg publish_tf)" />
+        <param name="publish_odom" value="$(arg publish_odom)" />
+        <param name="odom_topic" value="$(arg odom_topic)" />
+        <param name="kf_dist_linear" value="$(arg kf_dist_linear)" />
+        <param name="kf_dist_angular" value="$(arg kf_dist_angular)" />
+        <param name="max_angular_correction_deg" value="$(arg max_angular_correction_deg)" />
+        <param name="max_linear_correction" value="$(arg max_linear_correction)" />
+        <param name="max_iterations" value="$(arg max_iterations)" />
+        <param name="epsilon_xy" value="$(arg epsilon_xy)" />
+        <param name="epsilon_theta" value="$(arg epsilon_theta)" />
+        <param name="max_correspondence_dist" value="$(arg max_correspondence_dist)" />
+        <param name="sigma" value="$(arg sigma)" />
+        <remap from="scan" to="/scan" />
+        <remap from="switch_localization" to="/switch_localization" />
+        <remap from="response_mode_info" to="/response_mode_info" />
+    </node>
+
+    <!-- Node for laser_scan_matcher_imu -->
+    <!-- <node pkg="laser_scan_matcher" type="laser_scan_matcher_imu" name="laser_scan_matcher_imu" output="screen">
+        <param name="base_frame" value="$(arg base_frame)" />
+        <param name="odom_frame" value="$(arg odom_frame)" />
+        <param name="map_frame" value="$(arg map_frame)" />
+        <param name="laser_frame" value="$(arg laser_frame)" />
+        <param name="publish_tf" value="$(arg publish_tf)" />
+        <param name="publish_odom" value="$(arg publish_odom)" />
+        <param name="odom_topic" value="$(arg odom_topic)_imu" />
+        <param name="kf_dist_linear" value="$(arg kf_dist_linear)" />
+        <param name="kf_dist_angular" value="$(arg kf_dist_angular)" />
+        <param name="max_angular_correction_deg" value="$(arg max_angular_correction_deg)" />
+        <param name="max_linear_correction" value="$(arg max_linear_correction)" />
+        <param name="max_iterations" value="$(arg max_iterations)" />
+        <param name="epsilon_xy" value="$(arg epsilon_xy)" />
+        <param name="epsilon_theta" value="$(arg epsilon_theta)" />
+        <param name="max_correspondence_dist" value="$(arg max_correspondence_dist)" />
+        <param name="sigma" value="$(arg sigma)" />
+        <remap from="scan" to="/scan" />
+        <remap from="/mavros/imu/data" to="/mavros/imu/data" />
+        <remap from="switch_localization" to="/switch_localization" />
+        <remap from="response_mode_info" to="/response_mode_info_imu" />
+    </node> -->
+
+    <!-- Node for laser_scan_matcher_imu_gps -->
+    <!-- <node pkg="laser_scan_matcher" type="laser_scan_matcher_imu_gps" name="laser_scan_matcher_imu_gps" output="screen">
+        <param name="base_frame" value="$(arg base_frame)" />
+        <param name="odom_frame" value="$(arg odom_frame)" />
+        <param name="map_frame" value="$(arg map_frame)" />
+        <param name="laser_frame" value="$(arg laser_frame)" />
+        <param name="publish_tf" value="$(arg publish_tf)" />
+        <param name="publish_odom" value="$(arg publish_odom)" />
+        <param name="odom_topic" value="$(arg odom_topic)_imu_gps" />
+        <param name="kf_dist_linear" value="$(arg kf_dist_linear)" />
+        <param name="kf_dist_angular" value="$(arg kf_dist_angular)" />
+        <param name="infinite_scan_threshold" value="$(arg infinite_scan_threshold)" />
+        <param name="max_angular_correction_deg" value="$(arg max_angular_correction_deg)" />
+        <param name="max_linear_correction" value="$(arg max_linear_correction)" />
+        <param name="max_iterations" value="$(arg max_iterations)" />
+        <param name="epsilon_xy" value="$(arg epsilon_xy)" />
+        <param name="epsilon_theta" value="$(arg epsilon_theta)" />
+        <param name="max_correspondence_dist" value="$(arg max_correspondence_dist)" />
+        <param name="sigma" value="$(arg sigma)" />
+        <remap from="scan" to="/scan" />
+        <remap from="/mavros/imu/data" to="/mavros/imu/data" />
+        <remap from="/gps_local" to="/gps_local" />
+        <remap from="switch_localization" to="/switch_localization" />
+        <remap from="response_mode_info" to="/response_mode_info_imu_gps" />
+    </node> -->
+</launch>
