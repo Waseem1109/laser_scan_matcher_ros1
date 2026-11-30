@@ -1,0 +1,87 @@
+<launch>
+  <!--
+    Gazebo simulation for laser_scan_matcher.
+
+    Starts Gazebo with the test world, spawns a differential-drive robot with a 2D LiDAR, IMU and
+    simulated GPS, runs the scan matcher and opens RViz with the estimated and true trajectories.
+
+      roslaunch laser_scan_matcher_sim sim.launch
+      roslaunch laser_scan_matcher_sim sim.launch variant:=basic compare:=false
+      roslaunch laser_scan_matcher_sim sim.launch auto_drive:=false   (drive it yourself)
+
+    variant     node that publishes odom -> base_link: basic | imu | imu_gps
+    compare     also run the other variants (odometry topics only) and plot all of them
+    auto_drive  follow the built-in route through the building and the open field
+    gps_dropout only publish GPS while the robot is outside the building
+  -->
+  <arg name="variant" default="imu_gps" />
+  <arg name="compare" default="true" />
+  <arg name="auto_drive" default="true" />
+  <arg name="loop_route" default="false" />
+  <arg name="gui" default="true" />
+  <arg name="rviz" default="true" />
+  <arg name="world" default="$(find laser_scan_matcher_sim)/worlds/lsm_test.world" />
+
+  <!-- Spawn pose (world frame). Keep yaw at 0: the IMU reports yaw in the world frame. -->
+  <arg name="x" default="-3.0" />
+  <arg name="y" default="0.0" />
+
+  <!-- Sensor options -->
+  <arg name="laser_range_max" default="12.0" />
+  <arg name="laser_noise_stddev" default="0.01" />
+  <arg name="gps_noise_stddev" default="0.05" />
+  <arg name="gps_dropout" default="false" />
+  <arg name="infinite_scan_threshold" default="0.8" />
+
+  <!-- Gazebo -->
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world)" />
+    <arg name="gui" value="$(arg gui)" />
+    <arg name="paused" value="false" />
+    <arg name="use_sim_time" value="true" />
+  </include>
+
+  <!-- Robot -->
+  <param name="robot_description"
+         command="$(find xacro)/xacro '$(find laser_scan_matcher_sim)/urdf/lsm_robot.urdf.xacro'
+                  laser_range_max:=$(arg laser_range_max)
+                  laser_noise_stddev:=$(arg laser_noise_stddev)" />
+
+  <node pkg="gazebo_ros" type="spawn_model" name="spawn_robot" output="screen"
+        args="-urdf -param robot_description -model lsm_robot -x $(arg x) -y $(arg y) -z 0.05" />
+
+  <node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher">
+    <param name="publish_frequency" value="50.0" />
+  </node>
+
+  <!-- Simulated local GPS on /gps_local -->
+  <node pkg="laser_scan_matcher_sim" type="gps_simulator.py" name="gps_simulator" output="screen">
+    <param name="noise_stddev" value="$(arg gps_noise_stddev)" />
+    <param name="dropout" value="$(arg gps_dropout)" />
+  </node>
+
+  <!-- Scan matcher -->
+  <include file="$(find laser_scan_matcher)/launch/laser_scan_matcher.launch">
+    <arg name="variant" value="$(arg variant)" />
+    <arg name="compare" value="$(arg compare)" />
+    <arg name="base_frame" value="base_link" />
+    <arg name="odom_frame" value="odom" />
+    <arg name="laser_frame" value="laser" />
+    <arg name="odom_topic" value="odom" />
+    <arg name="scan_topic" value="/scan" />
+    <arg name="imu_topic" value="/mavros/imu/data" />
+    <arg name="gps_topic" value="/gps_local" />
+    <arg name="infinite_scan_threshold" value="$(arg infinite_scan_threshold)" />
+  </include>
+
+  <!-- Paths and error vs ground truth for /odom, /odom_imu, /odom_imu_gps -->
+  <node pkg="laser_scan_matcher_sim" type="trajectory_monitor.py" name="trajectory_monitor" output="screen" />
+
+  <!-- Scripted route -->
+  <node if="$(arg auto_drive)" pkg="laser_scan_matcher_sim" type="auto_drive.py" name="auto_drive" output="screen">
+    <param name="loop" value="$(arg loop_route)" />
+  </node>
+
+  <node if="$(arg rviz)" pkg="rviz" type="rviz" name="rviz"
+        args="-d $(find laser_scan_matcher_sim)/rviz/lsm_sim.rviz" />
+</launch>

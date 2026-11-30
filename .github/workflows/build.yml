@@ -1,0 +1,37 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  noetic:
+    runs-on: ubuntu-latest
+    container: ros:noetic-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/laser_scan_matcher_ros1
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ros-noetic-csm libgsl-dev pkg-config ros-noetic-tf ros-noetic-xacro
+
+      - name: Build
+        run: |
+          source /opt/ros/noetic/setup.bash
+          catkin_make -DCMAKE_BUILD_TYPE=Release
+
+      - name: Check launch files, URDF and scripts
+        run: |
+          source devel/setup.bash
+          rosrun roslaunch roslaunch-check src/laser_scan_matcher_ros1/laser_scan_matcher/launch/laser_scan_matcher.launch
+          rosrun roslaunch roslaunch-check src/laser_scan_matcher_ros1/laser_scan_matcher/launch/laser_scan_matcher.launch variant:=imu_gps compare:=true
+          rosrun xacro xacro src/laser_scan_matcher_ros1/laser_scan_matcher_sim/urdf/lsm_robot.urdf.xacro > /tmp/lsm_robot.urdf
+          python3 -m py_compile src/laser_scan_matcher_ros1/laser_scan_matcher_sim/scripts/*.py

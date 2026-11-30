@@ -1,10 +1,11 @@
-#include "laser_scan_matcher_imu_gps.h"
+#include <laser_scan_matcher/laser_scan_matcher_imu_gps.h>
 
 namespace scan_tools
 {
     LaserScanMatcher::LaserScanMatcher() : private_nh_("~"), initialized_(false), gps_valid_(false)
     {
-        private_nh_.param("publish_odom", odom_topic_, std::string(""));
+        private_nh_.param("odom_topic", odom_topic_, std::string("odom_imu_gps"));
+        private_nh_.param("publish_odom", publish_odom_, true);
         private_nh_.param("publish_tf", publish_tf_, true);
         private_nh_.param("base_frame", base_frame_, std::string("base_link1"));
         private_nh_.param("odom_frame", odom_frame_, std::string("odom1"));
@@ -39,7 +40,7 @@ namespace scan_tools
         private_nh_.param("debug_verify_tricks", input_.debug_verify_tricks, 0);
         private_nh_.param("use_ml_weights", input_.use_ml_weights, 0);
         private_nh_.param("use_sigma_weights", input_.use_sigma_weights, 0);
-        publish_odom_ = !odom_topic_.empty();
+        publish_odom_ = publish_odom_ && !odom_topic_.empty();
         kf_dist_linear_sq_ = kf_dist_linear_ * kf_dist_linear_;
         f2b_.setIdentity();
         prev_f2b_.setIdentity();
@@ -54,6 +55,7 @@ namespace scan_tools
         scan_filter_sub_ = nh_.subscribe("scan", 1, &LaserScanMatcher::scanCallback, this);
         imu_sub_ = nh_.subscribe("/mavros/imu/data", 10, &LaserScanMatcher::imu_pose_callback, this);
         gps_sub_ = nh_.subscribe("/gps_local", 10, &LaserScanMatcher::gpsCallback, this);
+        tf_ = boost::make_shared<tf::TransformListener>();
         if (publish_tf_)
         {
             tfB_ = boost::make_shared<tf::TransformBroadcaster>();
@@ -87,7 +89,7 @@ namespace scan_tools
         if (!initialized_)
         {
             createCache(scan_msg);
-            if (!getBaseToLaserTf(laser_frame_))
+            if (!getBaseToLaserTf(scan_msg->header.frame_id.empty() ? laser_frame_ : scan_msg->header.frame_id))
             {
                 return;
             }
@@ -106,14 +108,15 @@ namespace scan_tools
                 invalid_count++;
             }
         }
-        double invalid_ratio = static_cast<double>(invalid_count) / n;
+        double invalid_ratio = n > 0 ? static_cast<double>(invalid_count) / n : 1.0;
 
         if (invalid_ratio >= infinite_scan_threshold_ && gps_valid_)
         {
             tf::Transform gps_tf;
             gps_tf.setOrigin(tf::Vector3(latest_gps_pose_.position.x, latest_gps_pose_.position.y, latest_gps_pose_.position.z));
-            tf::Quaternion q(latest_gps_pose_.orientation.x, latest_gps_pose_.orientation.y,
-                            latest_gps_pose_.orientation.z, latest_gps_pose_.orientation.w);
+            // GPS gives position only; heading comes from the IMU yaw.
+            tf::Quaternion q;
+            q.setRPY(0.0, 0.0, tf::getYaw(imu_orientation_));
             gps_tf.setRotation(q);
 
             f2b_ = gps_tf;
@@ -155,6 +158,7 @@ namespace scan_tools
                 tfB_->sendTransform(tf_msg);
             }
 
+            ROS_INFO_THROTTLE(2.0, "%.0f%% of beams invalid: using GPS position", invalid_ratio * 100.0);
             ld_free(prev_ldp_scan_);
             laserScanToLDP(scan_msg, prev_ldp_scan_);
             last_icp_time_ = scan_msg->header.stamp;
@@ -169,11 +173,32 @@ namespace scan_tools
 
     bool LaserScanMatcher::getBaseToLaserTf(const std::string &frame_id)
     {
-        tf::Transform identity_tf;
-        identity_tf.setOrigin(tf::Vector3(0.0, 0.0, 0.0));
-        identity_tf.setRotation(tf::Quaternion(0.0, 0.0, 0.0, 1.0));
-        base_to_laser_ = identity_tf;
+        // Look up the static base -> laser transform. If no TF is available after
+        // several attempts, assume the laser sits at the base origin (identity).
+        static int failed_attempts = 0;
+        tf::StampedTransform base_to_laser_tf;
+        try
+        {
+            tf_->waitForTransform(base_frame_, frame_id, ros::Time(0), ros::Duration(1.0));
+            tf_->lookupTransform(base_frame_, frame_id, ros::Time(0), base_to_laser_tf);
+        }
+        catch (const tf::TransformException &ex)
+        {
+            if (++failed_attempts < 10)
+            {
+                ROS_WARN("Could not get transform %s -> %s (%s); retrying", base_frame_.c_str(), frame_id.c_str(), ex.what());
+                return false;
+            }
+            ROS_WARN("No transform %s -> %s after %d attempts; assuming the laser is at the base origin.",
+                     base_frame_.c_str(), frame_id.c_str(), failed_attempts);
+            base_to_laser_.setIdentity();
+            laser_to_base_.setIdentity();
+            return true;
+        }
+
+        base_to_laser_ = base_to_laser_tf;
         laser_to_base_ = base_to_laser_.inverse();
+        ROS_INFO("Using transform %s -> %s", base_frame_.c_str(), frame_id.c_str());
         return true;
     }
 
@@ -191,9 +216,16 @@ namespace scan_tools
         input_.laser_ref = prev_ldp_scan_;
         input_.laser_sens = curr_ldp_scan;
         tf::Transform pr_ch_l;
-        double dt = (ros::Time::now() - last_icp_time_).toSec();
+        double dt = (time - last_icp_time_).toSec();
         tf::Transform pr_ch;
         createTfFromXYTheta(0.0, 0.0, 0.0, pr_ch);
+        // Use the current IMU yaw as the rotation prior: the yaw change since the
+        // last keyframe becomes part of the initial guess handed to CSM.
+        {
+            tf::Quaternion imu_yaw;
+            imu_yaw.setRPY(0.0, 0.0, tf::getYaw(imu_orientation_));
+            f2b_.setRotation(imu_yaw);
+        }
         pr_ch = pr_ch * (f2b_ * f2b_kf_.inverse());
         pr_ch_l = laser_to_base_ * f2b_.inverse() * pr_ch * f2b_ * base_to_laser_;
         input_.first_guess[0] = pr_ch_l.getOrigin().getX();
@@ -232,12 +264,14 @@ namespace scan_tools
         else
         {
             corr_ch.setIdentity();
+            ROS_WARN_THROTTLE(1.0, "Error in scan matching");
+            ld_free(curr_ldp_scan);
             return false;
         }
         if (publish_odom_)
         {
             nav_msgs::Odometry odom_msg;
-            odom_msg.header.stamp = ros::Time::now();
+            odom_msg.header.stamp = time;
             odom_msg.header.frame_id = odom_frame_;
             odom_msg.child_frame_id = base_frame_;
             odom_msg.pose.pose.position.x = f2b_.getOrigin().x();
@@ -248,9 +282,12 @@ namespace scan_tools
             odom_msg.pose.pose.orientation.z = f2b_.getRotation().z();
             odom_msg.pose.pose.orientation.w = f2b_.getRotation().w();
             auto pose_difference = prev_f2b_.inverse() * f2b_;
-            odom_msg.twist.twist.linear.x = pose_difference.getOrigin().getX() / dt;
-            odom_msg.twist.twist.linear.y = pose_difference.getOrigin().getY() / dt;
-            odom_msg.twist.twist.angular.z = tf::getYaw(pose_difference.getRotation()) / dt;
+            if (dt > 0.0)
+            {
+                odom_msg.twist.twist.linear.x = pose_difference.getOrigin().getX() / dt;
+                odom_msg.twist.twist.linear.y = pose_difference.getOrigin().getY() / dt;
+                odom_msg.twist.twist.angular.z = tf::getYaw(pose_difference.getRotation()) / dt;
+            }
             prev_f2b_ = f2b_;
             odom_publisher_.publish(odom_msg);
         }
@@ -279,7 +316,7 @@ namespace scan_tools
         {
             ld_free(curr_ldp_scan);
         }
-        last_icp_time_ = ros::Time::now();
+        last_icp_time_ = time;
         return true;
     }
 

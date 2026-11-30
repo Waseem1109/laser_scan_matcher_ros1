@@ -1,4 +1,4 @@
-#include "laser_scan_matcher.h"
+#include <laser_scan_matcher/laser_scan_matcher.h>
 
 namespace scan_tools
 {
@@ -7,7 +7,8 @@ namespace scan_tools
         ROS_INFO("Creating laser_scan_matcher");
 
         // Initialize parameters
-        private_nh_.param("publish_odom", odom_topic_, std::string(""));
+        private_nh_.param("odom_topic", odom_topic_, std::string("odom"));
+        private_nh_.param("publish_odom", publish_odom_, true);
         private_nh_.param("publish_tf", publish_tf_, true);
         private_nh_.param("base_frame", base_frame_, std::string("base_link1"));
         private_nh_.param("odom_frame", odom_frame_, std::string("odom1"));
@@ -44,7 +45,7 @@ namespace scan_tools
         private_nh_.param("use_ml_weights", input_.use_ml_weights, 0);
         private_nh_.param("use_sigma_weights", input_.use_sigma_weights, 0);
 
-        publish_odom_ = !odom_topic_.empty();
+        publish_odom_ = publish_odom_ && !odom_topic_.empty();
         kf_dist_linear_sq_ = kf_dist_linear_ * kf_dist_linear_;
 
         // State variables
@@ -62,6 +63,7 @@ namespace scan_tools
 
         // Subscribers and publishers
         scan_filter_sub_ = nh_.subscribe("scan", 1, &LaserScanMatcher::scanCallback, this);
+        tf_ = boost::make_shared<tf::TransformListener>();
         if (publish_tf_)
         {
             tfB_ = boost::make_shared<tf::TransformBroadcaster>();
@@ -97,7 +99,7 @@ namespace scan_tools
         if (!initialized_)
         {
             createCache(scan_msg);
-            if (!getBaseToLaserTf(laser_frame_))
+            if (!getBaseToLaserTf(scan_msg->header.frame_id.empty() ? laser_frame_ : scan_msg->header.frame_id))
             {
                 ROS_WARN("Skipping scan");
                 return;
@@ -114,14 +116,32 @@ namespace scan_tools
 
     bool LaserScanMatcher::getBaseToLaserTf(const std::string &frame_id)
     {
-        tf::Transform identity_tf;
-        identity_tf.setOrigin(tf::Vector3(0.0, 0.0, 0.0));
-        identity_tf.setRotation(tf::Quaternion(0.0, 0.0, 0.0, 1.0));
+        // Look up the static base -> laser transform. If no TF is available after
+        // several attempts, assume the laser sits at the base origin (identity).
+        static int failed_attempts = 0;
+        tf::StampedTransform base_to_laser_tf;
+        try
+        {
+            tf_->waitForTransform(base_frame_, frame_id, ros::Time(0), ros::Duration(1.0));
+            tf_->lookupTransform(base_frame_, frame_id, ros::Time(0), base_to_laser_tf);
+        }
+        catch (const tf::TransformException &ex)
+        {
+            if (++failed_attempts < 10)
+            {
+                ROS_WARN("Could not get transform %s -> %s (%s); retrying", base_frame_.c_str(), frame_id.c_str(), ex.what());
+                return false;
+            }
+            ROS_WARN("No transform %s -> %s after %d attempts; assuming the laser is at the base origin.",
+                     base_frame_.c_str(), frame_id.c_str(), failed_attempts);
+            base_to_laser_.setIdentity();
+            laser_to_base_.setIdentity();
+            return true;
+        }
 
-        base_to_laser_ = identity_tf;
+        base_to_laser_ = base_to_laser_tf;
         laser_to_base_ = base_to_laser_.inverse();
-
-        ROS_INFO("Base and laser frames are at the same location; using identity transform.");
+        ROS_INFO("Using transform %s -> %s", base_frame_.c_str(), frame_id.c_str());
         return true;
     }
 
@@ -141,7 +161,7 @@ namespace scan_tools
         input_.laser_sens = curr_ldp_scan;
 
         tf::Transform pr_ch_l;
-        double dt = (ros::Time::now() - last_icp_time_).toSec();
+        double dt = (time - last_icp_time_).toSec();
         tf::Transform pr_ch;
         createTfFromXYTheta(0.0, 0.0, 0.0, pr_ch);
 
@@ -181,14 +201,15 @@ namespace scan_tools
         else
         {
             corr_ch.setIdentity();
-            ROS_WARN("Error in scan matching");
+            ROS_WARN_THROTTLE(1.0, "Error in scan matching");
+            ld_free(curr_ldp_scan);
             return false;
         }
 
         if (publish_odom_)
         {
             nav_msgs::Odometry odom_msg;
-            odom_msg.header.stamp = ros::Time::now();
+            odom_msg.header.stamp = time;
             odom_msg.header.frame_id = odom_frame_;
             odom_msg.child_frame_id = base_frame_;
             odom_msg.pose.pose.position.x = f2b_.getOrigin().x();
@@ -200,9 +221,12 @@ namespace scan_tools
             odom_msg.pose.pose.orientation.w = f2b_.getRotation().w();
 
             auto pose_difference = prev_f2b_.inverse() * f2b_;
-            odom_msg.twist.twist.linear.x = pose_difference.getOrigin().getX() / dt;
-            odom_msg.twist.twist.linear.y = pose_difference.getOrigin().getY() / dt;
-            odom_msg.twist.twist.angular.z = tf::getYaw(pose_difference.getRotation()) / dt;
+            if (dt > 0.0)
+            {
+                odom_msg.twist.twist.linear.x = pose_difference.getOrigin().getX() / dt;
+                odom_msg.twist.twist.linear.y = pose_difference.getOrigin().getY() / dt;
+                odom_msg.twist.twist.angular.z = tf::getYaw(pose_difference.getRotation()) / dt;
+            }
 
             prev_f2b_ = f2b_;
             odom_publisher_.publish(odom_msg);
@@ -235,7 +259,7 @@ namespace scan_tools
         {
             ld_free(curr_ldp_scan);
         }
-        last_icp_time_ = ros::Time::now();
+        last_icp_time_ = time;
         return true;
     }
 

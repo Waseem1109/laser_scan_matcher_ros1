@@ -1,33 +1,24 @@
 <?xml version="1.0"?>
-<package format="2">
+<package format="3">
   <name>laser_scan_matcher</name>
-  <version>0.0.0</version>
-  <description>The laser_scan_matcher package</description>
-  <maintainer email="pi@todo.todo">pi</maintainer>
-  <license>TODO</license>
+  <version>1.1.0</version>
+  <description>
+    2D LiDAR odometry with the Canonical Scan Matcher (CSM), with optional IMU-aided yaw
+    and an automatic GPS fallback for open areas with sparse laser returns.
+  </description>
+  <maintainer email="Waseem1109@users.noreply.github.com">Waseem Sajjad</maintainer>
+  <license>BSD</license>
+  <url type="repository">https://github.com/Waseem1109/laser_scan_matcher_ros1</url>
+
   <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>message_generation</build_depend>
-  <build_depend>nav_msgs</build_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>sensor_msgs</build_depend>
-  <build_depend>geometry_msgs</build_depend>
-  <build_depend>std_msgs</build_depend>
-  <build_depend>tf</build_depend>
-  <build_export_depend>nav_msgs</build_export_depend>
-  <build_export_depend>roscpp</build_export_depend>
-  <build_export_depend>sensor_msgs</build_export_depend>
-  <build_export_depend>geometry_msgs</build_export_depend>
-  <build_export_depend>std_msgs</build_export_depend>
-  <build_export_depend>tf</build_export_depend>
-  <exec_depend>nav_msgs</exec_depend>
-  <exec_depend>roscpp</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
-  <exec_depend>tf</exec_depend>
-  <build_depend>message_generation</build_depend>
-  <exec_depend>message_runtime</exec_depend>
-  <depend>libcsm</depend>
-  <export>
-  </export>
+  <build_depend>pkg-config</build_depend>
+
+  <depend>csm</depend>
+  <depend>geometry_msgs</depend>
+  <depend>gsl</depend>
+  <depend>nav_msgs</depend>
+  <depend>roscpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf</depend>
 </package>
