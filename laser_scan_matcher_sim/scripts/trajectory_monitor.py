@@ -39,6 +39,7 @@ class Track:
         self.last = None
         self.err = None  # (position error, yaw error)
         self.max_err = 0.0
+        self.last_msg = None  # time of the last odometry message
 
     def add(self, stamp, x, y, yaw):
         if self.last is not None and math.hypot(x - self.last[0], y - self.last[1]) < self.spacing:
@@ -86,6 +87,7 @@ class TrajectoryMonitor:
         p = msg.pose.pose
         x, y, yaw = p.position.x, p.position.y, yaw_of(p.orientation)
         tr = self.tracks[topic]
+        tr.last_msg = rospy.Time.now()
         tr.add(msg.header.stamp, x, y, yaw)
         if self.gt is not None:
             e_pos = math.hypot(x - self.gt[0], y - self.gt[1])
@@ -99,8 +101,10 @@ class TrajectoryMonitor:
             if tr.err is None:
                 out.append("  %-14s no data" % t)
             else:
-                out.append("  %-14s pos err %6.3f m   yaw err %5.1f deg   max pos err %6.3f m"
-                           % (t, tr.err[0], math.degrees(tr.err[1]), tr.max_err))
+                age = (rospy.Time.now() - tr.last_msg).to_sec()
+                stale = "   STALE: no odometry for %.0f s (scan matching failing)" % age if age > 1.0 else ""
+                out.append("  %-14s pos err %6.3f m   yaw err %5.1f deg   max pos err %6.3f m%s"
+                           % (t, tr.err[0], math.degrees(tr.err[1]), tr.max_err, stale))
         return out
 
     def report(self, _event):

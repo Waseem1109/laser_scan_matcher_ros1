@@ -106,6 +106,11 @@ yaw error of every variant every 5 s and a summary when you stop it.
 | `gps_dropout` | `false` | Publish GPS only while the robot is outside the building |
 | `infinite_scan_threshold` | `0.8` | Share of invalid beams that triggers the GPS fallback |
 
+Tested headless (`gui:=false rviz:=false`) on Noetic with Gazebo 11: indoors all three variants stay
+within about 3 cm of ground truth. Leaving the building, `basic` and `imu` degrade as the walls go out
+of range and stop publishing in the open field; `imu` recovers on the way back thanks to the IMU yaw,
+`basic` does not. `imu_gps` follows the whole route (max error about 0.22 m).
+
 Topics in the simulation: `/scan`, `/mavros/imu/data`, `/gps_local`, `/cmd_vel`, `/wheel_odom` (wheel
 encoders, no TF), `/ground_truth/odom` (Gazebo truth, world frame), `/paths/*` (for RViz).
 
@@ -185,6 +190,7 @@ laser_scan_matcher_sim/
 - `laser_scan_matcher_imu` and `_imu_gps` now use the IMU yaw change as the initial guess for CSM, as
   described above; in GPS fallback the heading comes from the IMU.
 - Fixed a memory leak when a scan match fails.
+- `csm_all.h` is included after the standard headers (its `min`/`max` macros broke the C++ build).
 - New `laser_scan_matcher_sim` package and a GitHub Actions build.
 
 ## Credits and license

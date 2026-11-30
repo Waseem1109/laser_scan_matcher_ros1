@@ -1,6 +1,5 @@
 #pragma once
 #include <cmath>
-#include <csm/csm_all.h>
 #include <geometry_msgs/TransformStamped.h>
 #include <nav_msgs/Odometry.h>
 #include <ros/ros.h>
@@ -13,6 +12,12 @@
 #include <tf/transform_broadcaster.h>
 #include <tf/transform_listener.h>
 #include <vector>
+
+// CSM defines min/max macros that break the C++ standard library headers, so it is
+// included last and the macros are removed afterwards.
+#include <csm/csm_all.h>
+#undef min
+#undef max
 
 namespace scan_tools
 {
